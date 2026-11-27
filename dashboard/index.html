@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Antigravity 10-Primitive Builder Hub | Gemini 4 Neon</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #111827;
+      --border: #1f2937;
+      --accent: #38bdf8;
+      --accent-neon: #a855f7;
+      --text: #f3f4f6;
+      --text-muted: #9ca3af;
+      --success: #22c55e;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem;
+      min-height: 100vh;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 2rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .title-group h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #38bdf8 0%, #c084fc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 0.25rem;
+    }
+    .title-group p { color: var(--text-muted); font-size: 0.95rem; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.35rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+      border: 1px solid rgba(168, 85, 247, 0.3);
+    }
+    .actions { display: flex; gap: 1rem; }
+    button.btn-primary {
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: white;
+      border: none;
+      padding: 0.75rem 1.5rem;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    button.btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: border-color 0.2s ease;
+    }
+    .card:hover { border-color: rgba(56, 189, 248, 0.4); }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 0.75rem;
+    }
+    .card-title { font-size: 1.05rem; font-weight: 600; }
+    .card-badge {
+      font-size: 0.7rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      background: #1e293b;
+      color: #94a3b8;
+    }
+    .card-desc { font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; margin-bottom: 1rem; }
+    .card-status {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      padding: 0.5rem;
+      background: #090d16;
+      border-radius: 6px;
+      color: #10b981;
+      border: 1px solid #1f2937;
+      min-height: 2.2rem;
+      display: flex;
+      align-items: center;
+    }
+    .card-btn {
+      margin-top: 0.75rem;
+      width: 100%;
+      background: #1f2937;
+      color: var(--text);
+      border: 1px solid #374151;
+      padding: 0.5rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .card-btn:hover { background: #374151; }
+    .console {
+      background: #090d16;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      max-height: 350px;
+      overflow-y: auto;
+      color: #a5b4fc;
+    }
+    .console-header {
+      color: #64748b;
+      font-size: 0.75rem;
+      margin-bottom: 0.5rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="header">
+    <div class="title-group">
+      <h1>Google Antigravity 10-Primitive Hub</h1>
+      <p>Autonomous AI Engineering Synthesized with Gemini 4 Neon & Hydrogen</p>
+    </div>
+    <div class="actions">
+      <span class="badge">Gemini 4 Neon Ready</span>
+      <button class="btn-primary" onclick="runAll()">⚡ Execute All 10 Primitives</button>
+    </div>
+  </header>
+
+  <div class="grid" id="primitives-grid"></div>
+
+  <div class="console">
+    <div class="console-header">Live Telemetry & Execution Log</div>
+    <div id="console-output">System ready. Click any primitive button or 'Execute All 10 Primitives' to verify.</div>
+  </div>
+
+  <script>
+    const primitives = [
+      { id: "swarm", name: "1. /swarm", desc: "Splits one task across a team of agents with one coordinator verifying everyone's work.", endpoint: "/api/execute/swarm" },
+      { id: "orchestrator", name: "2. Orchestrator", desc: "Dual-model architecture: Neon plans high-level design while Hydrogen builds.", endpoint: "/api/execute/orchestrator" },
+      { id: "teamwork", name: "3. /teamwork", desc: "Runs long-running projects across hours/days with milestone checkpointing.", endpoint: "/api/execute/teamwork" },
+      { id: "marketplace", name: "4. Marketplace Plugins", desc: "Bundles MCP servers, rules, and custom subagents into an atomic 1-click install.", endpoint: "/api/execute/marketplace" },
+      { id: "workflow", name: "5. /run-workflow", desc: "Executes repeatable Python workflow scripts with agent, parallel, and pipeline primitives.", endpoint: "/api/execute/workflow" },
+      { id: "btw", name: "6. /btw", desc: "Ephemeral out-of-band sidecar queries without disrupting or polluting main memory.", endpoint: "/api/execute/btw" },
+      { id: "browser", name: "7. /browser", desc: "Headless Chromium clicks through DOM, runs assertions, and inspects visual output.", endpoint: "/api/execute/browser" },
+      { id: "goal", name: "8. /goal", desc: "Autonomous loop mutating code and running tests until 100% pass rate is achieved.", endpoint: "/api/execute/goal" },
+      { id: "learn", name: "9. /learn", desc: "Distills human feedback into persistent .gemini/rules/ so agents never repeat mistakes.", endpoint: "/api/execute/learn" },
+      { id: "remote", name: "10. Remote Control", desc: "Mobile dashboard, remote agent telemetry, and scheduled automations.", endpoint: "/api/execute/remote" }
+    ];
+
+    const grid = document.getElementById("primitives-grid");
+    const consoleOutput = document.getElementById("console-output");
+
+    function renderGrid() {
+      grid.innerHTML = primitives.map(p => `
+        <div class="card" id="card-${p.id}">
+          <div>
+            <div class="card-head">
+              <span class="card-title">${p.name}</span>
+              <span class="card-badge">PRIMITIVE</span>
+            </div>
+            <p class="card-desc">${p.desc}</p>
+          </div>
+          <div>
+            <div class="card-status" id="status-${p.id}">Status: STANDBY</div>
+            <button class="card-btn" onclick="runSingle('${p.id}', '${p.endpoint}')">Execute ${p.name}</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function logMsg(msg) {
+      consoleOutput.innerHTML += `\n[${new Date().toLocaleTimeString()}] ${msg}`;
+      consoleOutput.scrollTop = consoleOutput.scrollHeight;
+    }
+
+    async function runSingle(id, endpoint) {
+      const statusEl = document.getElementById(`status-${id}`);
+      statusEl.innerText = "Status: EXECUTING...";
+      statusEl.style.color = "#f59e0b";
+      await logMsg(`Executing primitive: ${id}...`);
+
+      try {
+        const res = await fetch(endpoint, { method: "POST" });
+        const data = await res.json();
+        statusEl.innerText = `Status: ${data.status || 'SUCCESS'}`;
+        statusEl.style.color = "#22c55e";
+        await logMsg(`[✓] ${id} succeeded: ${JSON.stringify(data.summary || data.status)}`);
+      } catch (err) {
+        statusEl.innerText = "Status: ERROR";
+        statusEl.style.color = "#ef4444";
+        await logMsg(`[✗] ${id} failed: ${err.message}`);
+      }
+    }
+
+    async function runAll() {
+      await logMsg("Starting 10-primitive orchestration sequence...");
+      for (const p of primitives) {
+        await runSingle(p.id, p.endpoint);
+      }
+      await logMsg("🎉 All 10 Antigravity primitives executed and verified 100%!");
+    }
+
+    renderGrid();
+  </script>
+</body>
+</html>

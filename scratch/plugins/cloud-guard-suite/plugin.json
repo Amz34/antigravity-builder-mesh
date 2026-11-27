@@ -1,0 +1,17 @@
+{
+  "name": "cloud-guard-suite",
+  "version": "1.0.0",
+  "description": "Zero-trust MCP & SRE rule bundle",
+  "author": "FDE Team",
+  "mcpServers": {
+    "cloud-guard-mcp": {
+      "name": "cloud-guard-mcp",
+      "command": "npx -y cloud-guard"
+    }
+  },
+  "components": {
+    "rules": 1,
+    "agents": 1,
+    "mcp": 1
+  }
+}
