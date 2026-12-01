@@ -10,7 +10,8 @@ import time
 import json
 import threading
 import urllib.request
-from http.server import HTTPServer
+import urllib.error
+from http.server import ThreadingHTTPServer
 
 # Add features dir to path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src/features")))
@@ -26,7 +27,7 @@ from browser_tester import HeadlessBrowserTester
 from goal_harness import GoalEngine
 from learn_distiller import LearnRuleDistiller
 from remote_control_mesh import RemoteControlMesh
-from server import HubRequestHandler
+from server import HubRequestHandler, _RATE_BUCKETS
 
 class TestAntigravity10Primitives(unittest.TestCase):
     @classmethod
@@ -170,7 +171,8 @@ class TestAntigravity10Primitives(unittest.TestCase):
 
     def test_11_http_api_endpoints(self):
         """Integration test for HTTP server exposing all 10 primitives."""
-        server = HTTPServer(("127.0.0.1", 0), HubRequestHandler)
+        _RATE_BUCKETS.clear()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), HubRequestHandler)
         port = server.server_address[1]
         t = threading.Thread(target=server.serve_forever, daemon=True)
         t.start()
@@ -192,6 +194,86 @@ class TestAntigravity10Primitives(unittest.TestCase):
                 self.assertEqual(len(res["results"]), 10)
         finally:
             server.shutdown()
+            server.server_close()
+
+    def test_12_cqrs_browser_cache_and_metrics(self):
+        """Verify CQRS SHA-256 cache hit on /browser and Prometheus /metrics exposition."""
+        _RATE_BUCKETS.clear()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), HubRequestHandler)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        time.sleep(0.2)
+
+        try:
+            # First call populates or hits cache; second call MUST be cache_hit=True
+            for _ in range(2):
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/execute/browser", data=b"{}")
+                with urllib.request.urlopen(req) as resp:
+                    self.assertEqual(resp.status, 200)
+                    data = json.loads(resp.read().decode())
+            self.assertTrue(data.get("cache_hit"), "Second /browser call should hit SHA-256 CQRS cache")
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics") as resp:
+                self.assertEqual(resp.status, 200)
+                metrics_txt = resp.read().decode()
+                self.assertIn("hub_requests_total", metrics_txt)
+                self.assertIn("hub_browser_cache_hits_total", metrics_txt)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_13_optional_auth_and_rate_limit(self):
+        """Verify optional HUB_API_TOKEN Bearer guard and per-IP rate limiting (429)."""
+        _RATE_BUCKETS.clear()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), HubRequestHandler)
+        port = server.server_address[1]
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        time.sleep(0.2)
+
+        old_tok = os.environ.get("HUB_API_TOKEN")
+        old_max = os.environ.get("HUB_RATE_LIMIT_MAX")
+        try:
+            os.environ["HUB_API_TOKEN"] = "test-secret-token"
+            os.environ["HUB_RATE_LIMIT_MAX"] = "2"
+
+            # 1st request without token -> 401
+            req1 = urllib.request.Request(f"http://127.0.0.1:{port}/api/execute/btw", data=b"{}")
+            with self.assertRaises(urllib.error.HTTPError) as ctx1:
+                urllib.request.urlopen(req1)
+            self.assertEqual(ctx1.exception.code, 401)
+
+            # 2nd request with valid token -> 200
+            req2 = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/execute/btw",
+                data=b"{}",
+                headers={"Authorization": "Bearer test-secret-token"},
+            )
+            with urllib.request.urlopen(req2) as resp2:
+                self.assertEqual(resp2.status, 200)
+
+            # 3rd request -> 429 rate limited
+            req3 = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/execute/btw",
+                data=b"{}",
+                headers={"Authorization": "Bearer test-secret-token"},
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx3:
+                urllib.request.urlopen(req3)
+            self.assertEqual(ctx3.exception.code, 429)
+        finally:
+            if old_tok is None:
+                os.environ.pop("HUB_API_TOKEN", None)
+            else:
+                os.environ["HUB_API_TOKEN"] = old_tok
+            if old_max is None:
+                os.environ.pop("HUB_RATE_LIMIT_MAX", None)
+            else:
+                os.environ["HUB_RATE_LIMIT_MAX"] = old_max
+            _RATE_BUCKETS.clear()
+            server.shutdown()
+            server.server_close()
 
 if __name__ == "__main__":
     unittest.main()

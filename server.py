@@ -1,13 +1,23 @@
 """
 Antigravity 10-Primitive Hub API & Dashboard Server
-Exposes interactive endpoints and dashboard on port 8088.
+Exposes interactive endpoints, Prometheus /metrics, and dashboard on port 8188.
+Hardened with:
+- ThreadingHTTPServer + socket reuse + graceful SIGTERM/SIGINT shutdown
+- Per-IP sliding-window rate limiting (<1ms deterministic guardrail)
+- Optional Bearer / X-API-Key authentication (HUB_API_TOKEN)
+- Concurrency semaphore for Headless Chromium (/browser)
+- CQRS SHA-256 cached DOM validation projection for /browser
+- Bounded scratch storage pruning
 """
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import hashlib
 import json
 import os
 import signal
 import sys
+import threading
 import time
+from collections import defaultdict, deque
 
 # Ensure src/features is importable
 SRC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "src/features"))
@@ -24,8 +34,80 @@ from goal_harness import GoalEngine
 from learn_distiller import LearnRuleDistiller
 from remote_control_mesh import RemoteControlMesh
 
+START_TIME = time.time()
+BROWSER_SEMAPHORE = threading.Semaphore(2)
+METRICS_LOCK = threading.Lock()
+RATE_LOCK = threading.Lock()
+BROWSER_CACHE_LOCK = threading.Lock()
+
+_BROWSER_CACHE = {"sha256": None, "result": None}
+_RATE_BUCKETS = defaultdict(deque)
+_METRICS = {
+    "requests_total": 0,
+    "rate_limited_total": 0,
+    "auth_rejected_total": 0,
+    "browser_cache_hits_total": 0,
+    "primitive_executions": defaultdict(int),
+}
+
+
+def _rate_limit_allow(client_ip: str) -> bool:
+    max_req = int(os.environ.get("HUB_RATE_LIMIT_MAX", "60"))
+    window_sec = int(os.environ.get("HUB_RATE_LIMIT_WINDOW", "60"))
+    now = time.time()
+    with RATE_LOCK:
+        bucket = _RATE_BUCKETS[client_ip]
+        while bucket and now - bucket[0] > window_sec:
+            bucket.popleft()
+        if len(bucket) >= max_req:
+            return False
+        bucket.append(now)
+        return True
+
+
+def _prune_learned_rules(rules_dir: str, keep: int = 10):
+    if not os.path.exists(rules_dir):
+        return
+    files = sorted(
+        [os.path.join(rules_dir, f) for f in os.listdir(rules_dir) if f.endswith(".md")],
+        key=os.path.getmtime,
+    )
+    for old_file in files[:-keep]:
+        try:
+            os.remove(old_file)
+        except OSError:
+            pass
+
+
 class HubRequestHandler(BaseHTTPRequestHandler):
+    def _inc_metric(self, key: str, subkey: str = None):
+        with METRICS_LOCK:
+            if subkey is None:
+                _METRICS[key] += 1
+            else:
+                _METRICS[key][subkey] += 1
+
+    def _check_auth(self) -> bool:
+        expected = os.environ.get("HUB_API_TOKEN", "").strip()
+        if not expected:
+            return True
+        auth_hdr = self.headers.get("Authorization", "")
+        api_key = self.headers.get("X-API-Key", "")
+        if auth_hdr == f"Bearer {expected}" or api_key == expected:
+            return True
+        self._inc_metric("auth_rejected_total")
+        self._send_json(401, {"status": "UNAUTHORIZED", "error": "Invalid or missing API token"})
+        return False
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
+        self.end_headers()
+
     def do_GET(self):
+        self._inc_metric("requests_total")
         try:
             if self.path == "/" or self.path == "/index.html":
                 html_path = os.path.join(os.path.dirname(__file__), "dashboard/index.html")
@@ -41,8 +123,11 @@ class HubRequestHandler(BaseHTTPRequestHandler):
                     "status": "healthy",
                     "system": "Google Antigravity 10-Primitive Hub",
                     "models": ["gemini-4-neon", "gemini-4-hydrogen", "gemini-pro-orchestrator"],
+                    "uptime_seconds": round(time.time() - START_TIME, 2),
                     "active_timestamp": time.time()
                 })
+            elif self.path == "/metrics":
+                self._send_metrics()
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -55,21 +140,33 @@ class HubRequestHandler(BaseHTTPRequestHandler):
                 pass
 
     def do_POST(self):
+        self._inc_metric("requests_total")
+        client_ip = self.client_address[0] if self.client_address else "unknown"
+        if not _rate_limit_allow(client_ip):
+            self._inc_metric("rate_limited_total")
+            self._send_json(429, {"status": "RATE_LIMITED", "error": "Too many requests; retry shortly"})
+            return
+
+        if not self._check_auth():
+            return
+
         routes = {
-            "/api/execute/swarm": self._exec_swarm,
-            "/api/execute/orchestrator": self._exec_orchestrator,
-            "/api/execute/teamwork": self._exec_teamwork,
-            "/api/execute/marketplace": self._exec_marketplace,
-            "/api/execute/workflow": self._exec_workflow,
-            "/api/execute/btw": self._exec_btw,
-            "/api/execute/browser": self._exec_browser,
-            "/api/execute/goal": self._exec_goal,
-            "/api/execute/learn": self._exec_learn,
-            "/api/execute/remote": self._exec_remote,
-            "/api/execute/all": self._exec_all
+            "/api/execute/swarm": ("swarm", self._exec_swarm),
+            "/api/execute/orchestrator": ("orchestrator", self._exec_orchestrator),
+            "/api/execute/teamwork": ("teamwork", self._exec_teamwork),
+            "/api/execute/marketplace": ("marketplace", self._exec_marketplace),
+            "/api/execute/workflow": ("workflow", self._exec_workflow),
+            "/api/execute/btw": ("btw", self._exec_btw),
+            "/api/execute/browser": ("browser", self._exec_browser),
+            "/api/execute/goal": ("goal", self._exec_goal),
+            "/api/execute/learn": ("learn", self._exec_learn),
+            "/api/execute/remote": ("remote", self._exec_remote),
+            "/api/execute/all": ("all", self._exec_all)
         }
-        handler = routes.get(self.path)
-        if handler:
+        entry = routes.get(self.path)
+        if entry:
+            name, handler = entry
+            self._inc_metric("primitive_executions", name)
             try:
                 res = handler()
                 self._send_json(200, res)
@@ -78,6 +175,34 @@ class HubRequestHandler(BaseHTTPRequestHandler):
         else:
             self.send_response(404)
             self.end_headers()
+
+    def _send_metrics(self):
+        with METRICS_LOCK:
+            lines = [
+                "# HELP hub_requests_total Total HTTP requests received",
+                "# TYPE hub_requests_total counter",
+                f"hub_requests_total {_METRICS['requests_total']}",
+                "# HELP hub_rate_limited_total Total requests rejected by rate limiter",
+                "# TYPE hub_rate_limited_total counter",
+                f"hub_rate_limited_total {_METRICS['rate_limited_total']}",
+                "# HELP hub_auth_rejected_total Total unauthorized requests rejected",
+                "# TYPE hub_auth_rejected_total counter",
+                f"hub_auth_rejected_total {_METRICS['auth_rejected_total']}",
+                "# HELP hub_browser_cache_hits_total Total CQRS SHA-256 cache hits for /browser",
+                "# TYPE hub_browser_cache_hits_total counter",
+                f"hub_browser_cache_hits_total {_METRICS['browser_cache_hits_total']}",
+                "# HELP hub_uptime_seconds Hub server uptime in seconds",
+                "# TYPE hub_uptime_seconds gauge",
+                f"hub_uptime_seconds {round(time.time() - START_TIME, 2)}",
+            ]
+            for prim, count in sorted(_METRICS["primitive_executions"].items()):
+                lines.append(f'hub_primitive_executions_total{{primitive="{prim}"}} {count}')
+        payload = ("\n".join(lines) + "\n").encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
     def _exec_swarm(self):
         engine = AntigravitySwarmEngine()
@@ -161,14 +286,32 @@ class HubRequestHandler(BaseHTTPRequestHandler):
         }
 
     def _exec_browser(self):
-        tester = HeadlessBrowserTester()
         dash_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "dashboard/index.html"))
-        receipt = tester.inspect_url(f"file://{dash_path}", timeout=5)
-        return {
-            "status": "SUCCESS",
-            "feature": "7. /browser",
-            "summary": f"Headless Chromium validated DOM '{receipt.title}' ({receipt.dom_size_bytes} bytes). Verification: {receipt.validation_status}"
-        }
+        with open(dash_path, "rb") as f:
+            file_hash = hashlib.sha256(f.read()).hexdigest()
+
+        with BROWSER_CACHE_LOCK:
+            if _BROWSER_CACHE["sha256"] == file_hash and _BROWSER_CACHE["result"] is not None:
+                self._inc_metric("browser_cache_hits_total")
+                cached = dict(_BROWSER_CACHE["result"])
+                cached["cache_hit"] = True
+                return cached
+
+        with BROWSER_SEMAPHORE:
+            tester = HeadlessBrowserTester()
+            receipt = tester.inspect_url(f"file://{dash_path}", timeout=12)
+            res = {
+                "status": "SUCCESS",
+                "feature": "7. /browser",
+                "cache_hit": False,
+                "sha256": file_hash[:12],
+                "summary": f"Headless Chromium validated DOM '{receipt.title}' ({receipt.dom_size_bytes} bytes). Verification: {receipt.validation_status}"
+            }
+            if receipt.validation_status == "PASSED":
+                with BROWSER_CACHE_LOCK:
+                    _BROWSER_CACHE["sha256"] = file_hash
+                    _BROWSER_CACHE["result"] = res
+            return res
 
     def _exec_goal(self):
         engine = GoalEngine(max_iterations=3)
@@ -191,16 +334,17 @@ class HubRequestHandler(BaseHTTPRequestHandler):
             context_mistake="def fn(arg=[]):",
             correct_behavior="def fn(arg=None): if arg is None: arg = []"
         )
+        _prune_learned_rules(rules_dir, keep=10)
         return {
             "status": "SUCCESS",
             "feature": "9. /learn",
-            "summary": f"Distilled learned rule {rule.rule_id} into .gemini/rules/"
+            "summary": f"Distilled learned rule {rule.rule_id} into .gemini/rules/ (bounded retention=10)"
         }
 
     def _exec_remote(self):
         mesh = RemoteControlMesh()
         job = mesh.schedule_automation("Hourly DNS Drift Reconciliation", 3600)
-        run_res = mesh.trigger_scheduled_job(job.job_id)
+        mesh.trigger_scheduled_job(job.job_id)
         summary = mesh.get_mobile_dashboard_summary()
         return {
             "status": "SUCCESS",
@@ -230,6 +374,7 @@ class HubRequestHandler(BaseHTTPRequestHandler):
         try:
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -238,6 +383,7 @@ class HubRequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         return
+
 
 class CrashProofHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
@@ -260,6 +406,7 @@ def run_server(port: int = 8188):
         pass
     finally:
         server.server_close()
+
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8188

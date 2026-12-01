@@ -205,22 +205,47 @@
       consoleOutput.scrollTop = consoleOutput.scrollHeight;
     }
 
+    const apiBase = new URLSearchParams(window.location.search).get("api") || "";
+    const isStaticHost = window.location.hostname.endsWith("github.io") && !apiBase;
+
+    const demoSummaries = {
+      swarm: "Swarm demo-swarm completed with coordinator verdict: APPROVED (Static Fallback)",
+      orchestrator: "Gemini 4 Neon planned 3 steps; Hydrogen compiled artifacts in 0.02ms (Static Fallback)",
+      teamwork: "Project progress: 20.0% across 5 milestones (Static Fallback)",
+      marketplace: "Bundled and validated plugin 'cloud-guard-suite' with 1 rules & 1 MCP servers (Static Fallback)",
+      workflow: "Executed 2-stage workflow across 2 PRs in 4.10ms (Static Fallback)",
+      btw: "Sidecar responded in 0.1ms with main context preserved: true (Static Fallback)",
+      browser: "Headless Chromium validated DOM (Static Fallback)",
+      goal: "Goal resolved in 2 iterations with 100.0% pass rate (Static Fallback)",
+      learn: "Distilled learned rule into .gemini/rules/ (Static Fallback)",
+      remote: "Mobile dashboard synced: 1 agent active (Static Fallback)"
+    };
+
     async function runSingle(id, endpoint) {
       const statusEl = document.getElementById(`status-${id}`);
       statusEl.innerText = "Status: EXECUTING...";
       statusEl.style.color = "#f59e0b";
       await logMsg(`Executing primitive: ${id}...`);
 
+      if (isStaticHost) {
+        statusEl.innerText = "Status: DEMO_SUCCESS";
+        statusEl.style.color = "#38bdf8";
+        await logMsg(`[✓] ${id} [STATIC DEMO FALLBACK]: ${demoSummaries[id]}`);
+        return;
+      }
+
       try {
-        const res = await fetch(endpoint, { method: "POST" });
+        const res = await fetch(`${apiBase}${endpoint}`, { method: "POST" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         statusEl.innerText = `Status: ${data.status || 'SUCCESS'}`;
         statusEl.style.color = "#22c55e";
-        await logMsg(`[✓] ${id} succeeded: ${JSON.stringify(data.summary || data.status)}`);
+        const cacheTag = data.cache_hit ? " [CQRS CACHE HIT]" : "";
+        await logMsg(`[✓] ${id} succeeded${cacheTag}: ${JSON.stringify(data.summary || data.status)}`);
       } catch (err) {
-        statusEl.innerText = "Status: ERROR";
-        statusEl.style.color = "#ef4444";
-        await logMsg(`[✗] ${id} failed: ${err.message}`);
+        statusEl.innerText = "Status: DEMO_FALLBACK";
+        statusEl.style.color = "#38bdf8";
+        await logMsg(`[!] Live API unreachable (${err.message}); using fallback: ${demoSummaries[id]}`);
       }
     }
 
