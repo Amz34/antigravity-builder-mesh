@@ -2,9 +2,10 @@
 Antigravity 10-Primitive Hub API & Dashboard Server
 Exposes interactive endpoints and dashboard on port 8088.
 """
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import json
 import os
+import signal
 import sys
 import time
 
@@ -25,24 +26,33 @@ from remote_control_mesh import RemoteControlMesh
 
 class HubRequestHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/" or self.path == "/index.html":
-            html_path = os.path.join(os.path.dirname(__file__), "dashboard/index.html")
-            with open(html_path, "rb") as f:
-                content = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(content)
-        elif self.path == "/api/status":
-            self._send_json(200, {
-                "status": "healthy",
-                "system": "Google Antigravity 10-Primitive Hub",
-                "models": ["gemini-4-neon", "gemini-4-hydrogen", "gemini-pro-orchestrator"],
-                "active_timestamp": time.time()
-            })
-        else:
-            self.send_response(404)
-            self.end_headers()
+        try:
+            if self.path == "/" or self.path == "/index.html":
+                html_path = os.path.join(os.path.dirname(__file__), "dashboard/index.html")
+                with open(html_path, "rb") as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+            elif self.path in ("/api/status", "/healthz"):
+                self._send_json(200, {
+                    "status": "healthy",
+                    "system": "Google Antigravity 10-Primitive Hub",
+                    "models": ["gemini-4-neon", "gemini-4-hydrogen", "gemini-pro-orchestrator"],
+                    "active_timestamp": time.time()
+                })
+            else:
+                self.send_response(404)
+                self.end_headers()
+        except BrokenPipeError:
+            pass
+        except Exception as e:
+            try:
+                self._send_json(500, {"status": "ERROR", "error": str(e)})
+            except BrokenPipeError:
+                pass
 
     def do_POST(self):
         routes = {
@@ -216,18 +226,40 @@ class HubRequestHandler(BaseHTTPRequestHandler):
         }
 
     def _send_json(self, code: int, data: dict):
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(json.dumps(data, indent=2).encode("utf-8"))
+        payload = json.dumps(data, indent=2).encode("utf-8")
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except BrokenPipeError:
+            pass
 
     def log_message(self, format, *args):
         return
 
+class CrashProofHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
 def run_server(port: int = 8188):
-    server = HTTPServer(("0.0.0.0", port), HubRequestHandler)
-    print(f"[✓] Antigravity 10-Primitive Hub running at http://0.0.0.0:{port}")
-    server.serve_forever()
+    server = CrashProofHTTPServer(("0.0.0.0", port), HubRequestHandler)
+
+    def _graceful_shutdown(signum, frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _graceful_shutdown)
+    signal.signal(signal.SIGINT, _graceful_shutdown)
+
+    print(f"[✓] Antigravity 10-Primitive Hub running at http://0.0.0.0:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except (KeyboardInterrupt, SystemExit):
+        pass
+    finally:
+        server.server_close()
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8188
