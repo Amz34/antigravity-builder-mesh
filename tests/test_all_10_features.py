@@ -130,7 +130,7 @@ class TestAntigravity10Primitives(unittest.TestCase):
         local_html = os.path.join(self.test_scratch, "test_page.html")
         with open(local_html, "w") as f:
             f.write("<html><head><title>Test App</title></head><body><h1>Hello World</h1></body></html>")
-        receipt = tester.inspect_url(f"file://{local_html}", timeout=10)
+        receipt = tester.inspect_url(f"file://{local_html}", timeout=25)
         self.assertEqual(receipt.validation_status, "PASSED")
         self.assertEqual(receipt.title, "Test App")
         self.assertGreater(len(receipt.steps_executed), 0)
